@@ -15,6 +15,37 @@ describe('RendererTextEditor', () => {
     vi.useRealTimers();
   });
 
+  it.each(['beforeunload', 'pagehide'])(
+    'flushes before the host takes its %s snapshot',
+    (event) => {
+      let controller: TextEditorController | null = null;
+      const changed = vi.fn<(change: TextContentChange) => void>();
+      const snapshot = vi.fn(() => changed.mock.calls.at(-1)?.[0].intent.content);
+      window.addEventListener(event, snapshot, { once: true });
+      const { unmount } = render(
+        <RendererTextEditor
+          elementId="txt"
+          value="<p>Hi</p>"
+          defaultFontName="Inter"
+          defaultColor="#000"
+          onControllerChange={(c) => {
+            controller = c;
+          }}
+          onContentChange={changed}
+        />,
+      );
+      act(() => controller?.execute({ command: 'replace', value: 'HiLAST' }));
+      expect(changed).not.toHaveBeenCalled();
+      act(() => {
+        window.dispatchEvent(new Event(event));
+        window.dispatchEvent(new Event('pagehide'));
+      });
+      expect(snapshot).toHaveReturnedWith(expect.stringContaining('HiLAST'));
+      unmount();
+      expect(changed).toHaveBeenCalledOnce();
+    },
+  );
+
   it('publishes a controller, format state, then content before requesting layout', () => {
     let controller: TextEditorController | null = null;
     const onControllerChange = vi.fn((next: TextEditorController | null) => {

@@ -88,6 +88,8 @@ export function RendererEditorCanvas() {
       locale,
       translate: translateEditor,
       createElementId,
+      // Do not issue new authorizations until old writers have been isolated.
+      textSizing: 'fixed',
       shortcutsEnabled: !pickTarget,
     }),
     [locale, pickTarget, translateEditor],

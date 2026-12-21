@@ -230,7 +230,14 @@ export function RendererTextEditor({
       view.focus();
     }
 
+    // The host takes its persistence snapshot in the bubble phase. Drain
+    // the input debounce first, including pagehide-only mobile departures.
+    const owner = view.dom.ownerDocument.defaultView;
+    owner?.addEventListener('beforeunload', flush, true);
+    owner?.addEventListener('pagehide', flush, true);
     return () => {
+      owner?.removeEventListener('beforeunload', flush, true);
+      owner?.removeEventListener('pagehide', flush, true);
       flush();
       callbacksRef.current.onFocusChange?.(false);
       callbacksRef.current.onControllerChange?.(null);

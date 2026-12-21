@@ -174,6 +174,10 @@ export function EditableSlideCanvasWithUI({
           tableEditMaskLabel: labels.table.doubleClickToEdit,
           ...creation.canvasProps,
           ...textAdapter.canvasCallbacks,
+          managedTextSizing: !!resolvedHost.textSizing,
+          onTextAutoSize: resolvedHost.textSizing
+            ? undefined
+            : textAdapter.canvasCallbacks.onTextAutoSize,
         }}
       />
       {resolvedInsertItems.length > 0 && renderInsertToolbar?.(resolvedInsertItems)}

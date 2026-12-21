@@ -539,3 +539,20 @@ describe('EditableSlideCanvasWithUI canonical host', () => {
     expect(JSON.parse(writeText.mock.calls[0][0]).elements[0].src).toBe('asset://image');
   });
 });
+
+it.each([
+  ['auto', 'click', true],
+  ['auto', 'double-click', true],
+  ['auto', 'draw', false],
+  ['fixed', 'click', false],
+  ['fixed', 'double-click', false],
+] as const)('uses the %s policy for a %s gesture', (textSizing, gesture, authorized) => {
+  const { onTransaction } = renderEditor({ host: { textSizing } });
+  expect(canvasMock.latestProps?.onTextAutoSize).toBeUndefined();
+  act(() =>
+    canvasMock.latestProps?.onTextCreate?.({ left: 10, top: 10, width: 300, height: 60 }, gesture),
+  );
+  const el = onTransaction.mock.calls[0]![0].operations[0].element;
+  expect(el.autoHeight).toBe(authorized ? true : undefined);
+  expect(el).not.toHaveProperty('gesture');
+});

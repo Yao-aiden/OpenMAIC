@@ -199,9 +199,18 @@ function cancelScheduledSave(): void {
 function resetPendingChanges(stageId: string | null = null): void {
   cancelScheduledSave();
   pendingChanges.clear();
+  layoutJobs.clear();
   pendingStageId = stageId;
   session = newWriteSession();
   consecutiveFlushFailures = 0;
+}
+
+// Only the scheduled save may wait for measurements. Explicit flushes,
+// page departure and retries retain their synchronous snapshot boundary.
+const layoutJobs = new Set<Promise<void>>();
+export function trackPendingLayout(work: Promise<void>) {
+  layoutJobs.add(work);
+  void work.finally(() => layoutJobs.delete(work));
 }
 
 function schedulePendingSave(): void {
@@ -211,10 +220,19 @@ function schedulePendingSave(): void {
   // per delta would collapse the backoff to the base cadence or starve it.
   if (consecutiveFlushFailures > 0 && saveTimer) return;
   cancelScheduledSave();
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
+  const save = () => {
+    cancelScheduledSave();
     void flushStageSave().catch(() => {
       // flushStageSave logs once and retains the pending entries for retry.
+    });
+  };
+  saveTimer = setTimeout(() => {
+    if (!layoutJobs.size || consecutiveFlushFailures) return save();
+    // Two bounded font/layout passes can outlast the 500 ms debounce.
+    const deadline = setTimeout(save, 650);
+    saveTimer = deadline;
+    void Promise.allSettled([...layoutJobs]).then(() => {
+      if (saveTimer === deadline) save();
     });
   }, nextSaveDelayMs());
 }
@@ -663,15 +681,6 @@ interface StageState {
   addScene: (scene: Scene) => void;
   insertSceneAfter: (anchorSceneId: string, scene: Scene) => void;
   updateScene: (sceneId: string, updates: ScenePatch) => void;
-  /**
-   * Hold what a canvas measured from a scene's layout (text auto-height), not
-   * something anyone changed. Unlike `updateScene` this queues no save and does
-   * not count as an unsaved edit: the value differs per browser and is measured
-   * again on every render, and saving it would write this tab's whole copy of
-   * the scene over whatever the server holds now, with no user input. The next
-   * real save of the scene carries it.
-   */
-  updateSceneMeasurement: (sceneId: string, content: Scene['content']) => void;
   deleteScene: (sceneId: string) => void;
   setCurrentSceneId: (sceneId: string | null) => void;
   /** Land an undo or redo: only what the step changed is marked for saving. */
@@ -741,7 +750,34 @@ type StagePersistenceSnapshot = Pick<
   | 'generationComplete'
 >;
 
+// A measurement can only join an edit until the writer takes its first snapshot.
+let saveGeneration = 0;
+export function pendingLayoutWindow(stageId: string, sceneId: string) {
+  const generation = saveGeneration;
+  const writer = session;
+  const key = pendingChangeKey({ kind: 'scene', sceneId });
+  const pending = pendingChanges.get(key);
+  return () =>
+    !!pending &&
+    writer === session &&
+    !writer.refusal &&
+    generation === saveGeneration &&
+    pendingStageId === stageId &&
+    pendingChanges.get(key) === pending;
+}
+
+/** Only called inside a verified pendingLayoutWindow. Keep the existing
+ * dirty revision and save deadline, including the last draft for a 409. */
+export function amendPendingLayout(sceneId: string, content: Scene['content']) {
+  const { stage, scenes } = useStageStore.getState();
+  if (!stage) return;
+  const next = scenesWithPatch(scenes, sceneId, { content });
+  rememberDraft(session, stage, next);
+  useStageStore.setState({ scenes: next });
+}
+
 function persistenceSnapshot(state: StageState): StagePersistenceSnapshot {
+  saveGeneration++;
   const { stage, scenes, currentSceneId, chats, chatSnapshot, outlines, generationComplete } =
     state;
   return { stage, scenes, currentSceneId, chats, chatSnapshot, outlines, generationComplete };
@@ -999,10 +1035,6 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
     markPendingChanges(get().stage?.id, { kind: 'scene', sceneId });
   },
 
-  updateSceneMeasurement: (sceneId, content) => {
-    set({ scenes: scenesWithPatch(get().scenes, sceneId, { content }) });
-  },
-
   deleteScene: (sceneId) => {
     // A deck that is complete right now (every outline has a scene) stays
     // complete after a deletion. Capture that BEFORE removing the scene so the
@@ -1226,6 +1258,7 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
       // Epoch captured with the state read above: a deletion during the PBL
       // preparation await below permanently invalidates this write.
       const capturedEpoch = stageDeletionEpoch(stage.id);
+      saveGeneration++;
       rememberDraft(writer, stage, scenes);
       const pendingAtStart = new Map(pendingChanges);
       // Only the incremental flush advances a scoped chat baseline. Two saves
