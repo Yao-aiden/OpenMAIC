@@ -69,6 +69,7 @@ import {
   InvalidBootConfigurationError,
   runConfigurationCheck,
 } from '@/lib/server/boot-configuration-error';
+import { createClassroomHost } from '@/lib/server/native-chat/classroom-host';
 import { createLogger } from '@/lib/logger';
 
 const log = createLogger('Runtime');
@@ -221,6 +222,9 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
       `; connection file ${config.connectionFile}`,
   );
 
+  // No command handler admits classroom work yet. Keep its lifetime local
+  // to this listener, independent of any reader or agent worker.
+  const classrooms = createClassroomHost(2, 5_000);
   let closing: Promise<void> | undefined;
   const close = (): Promise<void> =>
     (closing ??= (async () => {
@@ -228,7 +232,7 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
       process.off('SIGINT', onSignal);
       connectionFile.release();
       process.off('exit', connectionFile.release);
-      await listener.close();
+      await Promise.all([listener.close(), classrooms.close()]);
     })());
   // The workers drain on the same signals (instrumentation-node.ts); stop
   // taking requests and end the open streams at once.
