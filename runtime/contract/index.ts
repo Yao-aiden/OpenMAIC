@@ -8,6 +8,7 @@ export * from './schema/common';
 export * from './schema/capabilities';
 export * from './schema/generations';
 export * from './schema/courses';
+export * from './schema/classroom-chats';
 export * from './schema/folders';
 export * from './schema/sessions';
 export * from './schema/notifications';
