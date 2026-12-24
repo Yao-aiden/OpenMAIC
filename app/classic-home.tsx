@@ -63,12 +63,8 @@ import {
   courseGenerationUsable,
   requireModelCapabilities,
 } from '@/lib/model-settings/capabilities';
-import { RunApiError, discardGenerationRun, runErrorText } from '@/lib/generation-run-client/api';
-import {
-  RunStartRefusedError,
-  startClassicRun,
-  startDefinitelyRefused,
-} from '@/lib/generation-run-client/start';
+import { discardGenerationRun, runErrorText } from '@/lib/generation-run-client/api';
+import { RunStartRefusedError, startClassicRun } from '@/lib/generation-run-client/start';
 import {
   useCourseMaterials,
   type CourseMaterialMessage,
@@ -628,10 +624,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     // The set is frozen while the run starts (`preparingGenerate` makes add,
     // remove and Retry inert), from the ready materials in their order.
     setPreparingGenerate(true);
-    // The run releases the materials it is started from once it is over.
-    // Handed off before anything is awaited: a navigation in between must not
-    // delete them under the run.
-    const materialIds = courseMaterials.handOff();
+    const materialIds = courseMaterials.readyIds();
     try {
       // Nothing is started from settings that could not be read.
       const capabilities = await requireModelCapabilities();
@@ -650,11 +643,6 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       router.push(`/generation-preview?run=${encodeURIComponent(run.id)}`);
     } catch (err) {
       log.error('Error starting generation:', err);
-      // Only a definitive refusal says no run holds them: they stay attached.
-      // A lost answer may hide a run that releases them when it is over.
-      if (!(err instanceof RunApiError) || startDefinitelyRefused(err)) {
-        courseMaterials.takeBack(materialIds);
-      }
       setError(
         err instanceof RunStartRefusedError
           ? t(err.reason, err.values)

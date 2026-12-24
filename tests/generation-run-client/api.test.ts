@@ -12,7 +12,6 @@ import {
   runErrorText,
   startGenerationRun,
 } from '@/lib/generation-run-client/api';
-import { startDefinitelyRefused } from '@/lib/generation-run-client/start';
 
 import { snapshot } from './fixtures';
 
@@ -68,7 +67,6 @@ describe('the run calls', () => {
     refused(429, 'ACTIVE_RUN_LIMIT');
     const limit = (await failure(startGenerationRun({} as never)))!;
     expect(limit).toBeInstanceOf(RunApiError);
-    expect(startDefinitelyRefused(limit)).toBe(true);
     expect(runErrorText(limit, t, 'x')).toBe('t:errors.ACTIVE_RUN_LIMIT');
 
     refused(409, 'RUN_STATE_CONFLICT');
@@ -81,7 +79,6 @@ describe('the run calls', () => {
     const proxied = (await failure(startGenerationRun({} as never)))!;
     expect(proxied.errorCode).toBeUndefined();
     expect(runErrorText(proxied, t, 'x')).toBe('t:upload.generateFailed');
-    expect(startDefinitelyRefused(proxied)).toBe(false);
   });
 });
 
