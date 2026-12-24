@@ -1557,6 +1557,12 @@ export async function commandStudy(
         );
       row = await apply(async (db) => {
         if (compact) await assertTeachingIdle(db, store, row);
+        // Make a new test eligible on the first worker pass, even if the
+        // environment was just checked before admission and the runtime exits.
+        await db.query(
+          'UPDATE sandbox_environments SET maintenance_checked_at=NULL WHERE id=$1 AND owner_id=$2',
+          [requireEnvironment(row), row.owner_id],
+        );
         return store.commit(db, row, testedWorkspace);
       });
       const environmentId = requireEnvironment(row);
