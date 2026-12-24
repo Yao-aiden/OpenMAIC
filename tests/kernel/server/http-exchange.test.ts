@@ -7,7 +7,7 @@ import type { ServerResponse } from 'node:http';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { operations } from '@/runtime/contract';
+import { hostErrorCode, operations } from '@/runtime/contract';
 import {
   encodePrincipal,
   readFrames,
@@ -220,7 +220,7 @@ describe('a command request', () => {
   it('keeps its own headers when a refusal brings some', async () => {
     const base = await serve({
       startGeneration: async () =>
-        refuse(429, 'QUOTA', 'Later', { 'retry-after': '9', 'content-length': '2' }),
+        refuse(429, hostErrorCode('QUOTA'), 'Later', { 'retry-after': '9', 'content-length': '2' }),
     });
     const response = await post(base, JSON.stringify({ requirement: 'Teach' }));
     expect(response.headers.get('retry-after')).toBe('9');
